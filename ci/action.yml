@@ -1,0 +1,17 @@
+name: Bright Nucleus PHPUnit
+description: Resolve the selected dependency set and require a complete PHPUnit report.
+outputs:
+  clover:
+    description: Path to the validated report in coverage jobs
+    value: ${{ steps.tests.outputs.clover }}
+runs:
+  using: composite
+  steps:
+    - name: Resolve development dependencies
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/install.sh"
+
+    - name: Run the required suite
+      id: tests
+      shell: bash
+      run: php "$GITHUB_ACTION_PATH/phpunit.php"
