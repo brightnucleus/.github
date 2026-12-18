@@ -1,0 +1,32 @@
+name: PHP quality
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    name: Required PHP quality
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: '8.5'
+          tools: composer:2.11.4
+          extensions: dom, mbstring, simplexml, tokenizer, xml, xmlreader, xmlwriter
+          coverage: none
+
+      - name: Install package dependencies for analysis
+        run: composer --no-plugins --no-scripts --no-interaction install --prefer-dist --no-progress
+
+      - name: Run the pinned package checks
+        run: |
+          test -s tools/quality
+          bash tools/quality
