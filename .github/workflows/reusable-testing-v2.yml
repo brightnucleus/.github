@@ -1,0 +1,116 @@
+name: PHP tests
+
+on:
+  workflow_call:
+    inputs:
+      minimum-php:
+        description: First PHP minor to test, for example 8.0
+        required: true
+        type: string
+      minimum-tests:
+        description: Minimum number of executed test cases
+        type: number
+        default: 1
+      configuration:
+        description: PHPUnit XML path when discovery would be ambiguous
+        type: string
+        default: ''
+      test-tools:
+        description: Composer test tool constraints, one package:constraint per line
+        type: string
+        default: ''
+      extensions:
+        description: Additional required PHP extensions, comma separated
+        type: string
+        default: ''
+      coverage-php:
+        description: Run a separate Xdebug job on this supported minor
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.versions.outputs.matrix }}
+    steps:
+      - name: Select supported PHP versions
+        id: versions
+        shell: python
+        env:
+          MINIMUM: ${{ inputs.minimum-php }}
+          COVERAGE: ${{ inputs.coverage-php }}
+        run: |
+          import json, os
+          versions = ["8.0", "8.1", "8.2", "8.3", "8.4", "8.5", "8.6"]
+          minimum = os.environ["MINIMUM"]
+          coverage = os.environ["COVERAGE"]
+          if minimum not in versions:
+              raise SystemExit(f"Unsupported PHP minimum {minimum!r}. Choose from {versions}")
+          selected = versions[versions.index(minimum):]
+          jobs = [{"php": version, "mode": "current"} for version in selected]
+          jobs.append({"php": minimum, "mode": "lowest"})
+          if coverage:
+              if coverage not in selected:
+                  raise SystemExit(f"Coverage PHP {coverage!r} is outside {selected}")
+              jobs.append({"php": coverage, "mode": "coverage"})
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print("matrix=" + json.dumps({"include": jobs}), file=output)
+
+  tests:
+    name: PHP ${{ matrix.php }} / ${{ matrix.mode }}
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      BN_PHP: ${{ matrix.php }}
+      BN_MODE: ${{ matrix.mode }}
+      BN_EXTENSIONS: dom, mbstring, simplexml, tokenizer, xml, xmlwriter${{ inputs.extensions && format(', {0}', inputs.extensions) || '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: ${{ matrix.php }}
+          tools: composer:2.11.4
+          extensions: ${{ env.BN_EXTENSIONS }}
+          coverage: ${{ matrix.mode == 'coverage' && 'xdebug' || 'none' }}
+
+      - name: Install and test the caller
+        id: suite
+        uses: brightnucleus/.github/ci@07004c2e46d0e7a633d82a5c3b582e5399b0dc34
+        env:
+          BN_CONFIG: ${{ inputs.configuration }}
+          BN_MIN_TESTS: ${{ inputs.minimum-tests }}
+          BN_TEST_TOOLS: ${{ inputs.test-tools }}
+
+      - name: Save coverage on pushes and manual runs
+        if: matrix.mode == 'coverage' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: clover-php-${{ matrix.php }}
+          path: ${{ steps.suite.outputs.clover }}
+          if-no-files-found: error
+          retention-days: 7
+
+  required:
+    name: Required PHP tests
+    if: always()
+    needs: [plan, tests]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require every test job to succeed
+        env:
+          PLAN: ${{ needs.plan.result }}
+          TESTS: ${{ needs.tests.result }}
+        run: |
+          echo "Plan $PLAN, tests $TESTS"
+          [[ "$PLAN" == success && "$TESTS" == success ]]
