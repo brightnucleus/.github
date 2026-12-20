@@ -16,7 +16,11 @@ on:
         type: string
         default: ''
       test-tools:
-        description: Composer test tool constraints, one package:constraint per line
+        description: Composer constraints for all test jobs, one package:constraint per line
+        type: string
+        default: ''
+      minimum-current-constraints:
+        description: Extra Composer constraints only for current dependencies on the minimum PHP minor
         type: string
         default: ''
       extensions:
@@ -90,7 +94,9 @@ jobs:
         env:
           BN_CONFIG: ${{ inputs.configuration }}
           BN_MIN_TESTS: ${{ inputs.minimum-tests }}
-          BN_TEST_TOOLS: ${{ inputs.test-tools }}
+          BN_TEST_TOOLS: |-
+            ${{ inputs.test-tools }}
+            ${{ matrix.php == inputs.minimum-php && matrix.mode == 'current' && inputs.minimum-current-constraints || '' }}
 
       - name: Save coverage on pushes and manual runs
         if: matrix.mode == 'coverage' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
